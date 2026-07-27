@@ -264,6 +264,7 @@ let dataLoaded = false;
 let cart = []; // {produtoId, nome, precoUnit, qtd, estoqueDisp}
 let pedidoClienteId = '';
 let pedidoClienteAvulso = '';
+let pedidoDataEntrega = '';
 let filtroPedidoStatus = 'todos';
 let buscaProduto = '';
 let buscaCliente = '';
@@ -302,6 +303,11 @@ function fmtDate(iso){
   if(!iso) return '—';
   const d = new Date(iso);
   return d.toLocaleDateString('pt-BR') + ' ' + d.toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'});
+}
+function fmtDataEntrega(dstr){
+  if(!dstr) return null;
+  const [y,m,d] = dstr.split('-');
+  return `${d}/${m}/${y}`;
 }
 function todayStr(){
   return new Date().toDateString();
@@ -429,8 +435,18 @@ function renderLogin(){
       <div class="field"><label>Usuário</label><input id="f-usuario" placeholder="Seu login" autofocus></div>
       <div class="field"><label>Senha</label><input id="f-senha" type="password" placeholder="Sua senha"></div>
       <button class="btn btn-primary auth-submit" id="btn-login">Entrar</button>
+      <div style="text-align:center;margin-top:16px;">
+        <a href="#" id="link-reset-acessos" style="font-size:12.5px;color:var(--muted);text-decoration:underline;">Resetar acessos (apaga todos os logins)</a>
+      </div>
     </div>
   `;
+  document.getElementById('link-reset-acessos').addEventListener('click', async (e)=>{
+    e.preventDefault();
+    if(!confirm('Isso vai APAGAR todos os logins cadastrados (inclusive administradores). Os dados de produtos, clientes e pedidos não serão afetados. Deseja continuar?')) return;
+    usuarios = [];
+    await storageSet('usuarios', usuarios);
+    renderSetupAdmin();
+  });
   const submit = async ()=>{
     const usuario = normalizarLogin(document.getElementById('f-usuario').value);
     const senha = document.getElementById('f-senha').value;
@@ -846,7 +862,7 @@ function renderPedidos(){
     <div class="panel">
       ${filtrados.length===0 ? emptyState('Nenhum pedido encontrado', pedidos.length===0?'Crie o primeiro pedido da loja.':'Nenhum pedido com esse status.') : `
       <table>
-        <thead><tr><th>Pedido</th><th>Cliente</th><th>Itens</th><th class="num">Total</th><th>Pagamento</th><th>Status</th><th>Data</th><th></th></tr></thead>
+        <thead><tr><th>Pedido</th><th>Cliente</th><th>Itens</th><th class="num">Total</th><th>Pagamento</th><th>Status</th><th>Data</th><th>Entrega</th><th></th></tr></thead>
         <tbody>
           ${filtrados.map(p=>`
             <tr>
@@ -857,6 +873,7 @@ function renderPedidos(){
               <td>${p.formaPagamento?esc(pagamentoLabel(p.formaPagamento)):'—'}</td>
               <td>${statusBadge(p.status)}</td>
               <td>${fmtDate(p.dataCriacao)}</td>
+              <td>${p.dataEntrega?fmtDataEntrega(p.dataEntrega):'—'}</td>
               <td>
                 <div class="row-actions">
                   <button class="icon-btn" data-view="${p.id}" title="Ver detalhes / recibo">🧾</button>
@@ -876,6 +893,7 @@ function openNovoPedidoModal(){
   cart = [];
   pedidoClienteId = '';
   pedidoClienteAvulso = '';
+  pedidoDataEntrega = '';
   renderNovoPedidoModal();
 }
 
@@ -898,6 +916,10 @@ function renderNovoPedidoModal(){
         <div class="field" id="avulso-field" style="${pedidoClienteId?'display:none;':''}">
           <label>Nome do cliente avulso (opcional)</label>
           <input id="f-cliente-avulso" value="${esc(pedidoClienteAvulso)}" placeholder="Ex: Cliente balcão">
+        </div>
+        <div class="field">
+          <label>Data de entrega (opcional)</label>
+          <input id="f-data-entrega" type="date" value="${esc(pedidoDataEntrega)}">
         </div>
 
         <div class="cart-add-row">
@@ -943,6 +965,7 @@ function renderNovoPedidoModal(){
     document.getElementById('avulso-field').style.display = pedidoClienteId ? 'none' : '';
   });
   document.getElementById('f-cliente-avulso').addEventListener('input', e=>{ pedidoClienteAvulso = e.target.value; });
+  document.getElementById('f-data-entrega').addEventListener('input', e=>{ pedidoDataEntrega = e.target.value; });
 
   document.getElementById('btn-add-item').addEventListener('click', ()=>{
     const sel = document.getElementById('f-produto-select');
@@ -994,6 +1017,7 @@ function renderNovoPedidoModal(){
       vendedor: currentUser.nome,
       dataCriacao: new Date().toISOString(),
       dataConclusao: null,
+      dataEntrega: pedidoDataEntrega || null,
       formaPagamento: null
     };
     pedidos.push(pedido);
@@ -1014,6 +1038,11 @@ function openPedidoDetalhe(id){
         <h2 class="modal-title">Pedido #${esc(p.numero)}</h2>
         <div class="modal-sub">${statusBadge(p.status)} &nbsp;·&nbsp; ${esc(nomeClientePedido(p))} &nbsp;·&nbsp; ${fmtDate(p.dataCriacao)}${p.formaPagamento?` &nbsp;·&nbsp; ${esc(pagamentoLabel(p.formaPagamento))}`:''}</div>
 
+        <div class="field">
+          <label>Data de entrega</label>
+          <input id="f-data-entrega-detalhe" type="date" value="${p.dataEntrega?esc(p.dataEntrega):''}">
+        </div>
+
         <div class="receipt-wrap">
           <div class="receipt">
             <h3>PAINEL DA LOJA</h3>
@@ -1021,6 +1050,7 @@ function openPedidoDetalhe(id){
             <div class="rc-line"></div>
             <div class="rc-row"><span>Cliente</span><span>${esc(nomeClientePedido(p))}</span></div>
             <div class="rc-row"><span>Data</span><span>${fmtDate(p.dataCriacao)}</span></div>
+            ${p.dataEntrega?`<div class="rc-row"><span>Entrega</span><span>${fmtDataEntrega(p.dataEntrega)}</span></div>`:''}
             ${p.vendedor?`<div class="rc-row"><span>Atendente</span><span>${esc(p.vendedor)}</span></div>`:''}
             ${p.formaPagamento?`<div class="rc-row"><span>Pagamento</span><span>${esc(pagamentoLabel(p.formaPagamento))}</span></div>`:''}
             <div class="rc-line"></div>
@@ -1047,6 +1077,13 @@ function openPedidoDetalhe(id){
     </div>
   `;
   bindModalClose('btn-fechar');
+
+  document.getElementById('f-data-entrega-detalhe').addEventListener('change', async (e)=>{
+    p.dataEntrega = e.target.value || null;
+    await storageSet('pedidos', pedidos);
+    openPedidoDetalhe(p.id);
+    renderPedidos();
+  });
 
   const btnConcluir = document.getElementById('btn-concluir');
   if(btnConcluir) btnConcluir.addEventListener('click', ()=> openConcluirVendaModal(p));
